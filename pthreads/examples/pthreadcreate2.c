@@ -1,42 +1,51 @@
-#include <stdio.h>
-#include <stdlib.h>
+#include "../support.h"
+
 #include <pthread.h>
 
-struct threadArgs {
-	unsigned int id;
-	unsigned int numThreads;
-};
+#define MAX_THREADS 1024
 
-void* child(void* params) {
-	struct threadArgs *args = (struct threadArgs*) params;
-	unsigned int childID = args->id;
-	unsigned int numThreads = args->numThreads;
-	printf("Greetings from child #%u of %u\n", childID, numThreads);
-	free(args);
+typedef struct {
+    int id;
+    int count;
+} ThreadArgs;
+
+static void *child(void *argument)
+{
+    ThreadArgs *args = argument;
+    printf("Greetings from child #%d of %d\n", args->id, args->count);
+    free(args);
+    return NULL;
 }
 
-int main(int argc, char** argv) {
-	pthread_t* children; // dynamic array of child threads
-	struct threadArgs* args; // argument buffer
-	unsigned int numThreads = 0;
-	// get desired # of threads
-	if (argc > 1)
-		numThreads = atoi(argv[1]);
-	children = malloc(numThreads * sizeof(pthread_t)); // allocate array of handles
-	for (unsigned int id = 0; id < numThreads; id++) {
-		// create threads
-		args = malloc(sizeof(struct threadArgs));
-		args->id = id;
-		args->numThreads = numThreads;
-		pthread_create(&(children[id]), // our handle for the child
-			NULL, // attributes of the child
-			child, // the function it should run
-			(void*)args); // args to that function
-	}
-	printf("I am the parent (main) thread.\n");
-	for (unsigned int id = 0; id < numThreads; id++) {
-		pthread_join(children[id], NULL );
-	}
-	free(children); // deallocate array
-	return 0;
+int main(int argc, char **argv)
+{
+    int count = 0;
+    if (argc > 2 || (argc == 2 && !parse_int(argv[1], 0, MAX_THREADS, &count))) {
+        fprintf(stderr, "Usage: %s [threads (0-%d)]\n", argv[0], MAX_THREADS);
+        return EXIT_FAILURE;
+    }
+
+    pthread_t children[MAX_THREADS];
+    int started = 0;
+    for (; started < count; ++started) {
+        ThreadArgs *args = malloc(sizeof(*args));
+        if (!args) {
+            perror("malloc");
+            break;
+        }
+
+        *args = (ThreadArgs){started, count};
+        int error = pthread_create(&children[started], NULL, child, args);
+        if (error) {
+            fprintf(stderr, "pthread_create: %s\n", strerror(error));
+            free(args);
+            break;
+        }
+        /* The child owns its argument after a successful creation. */
+    }
+
+    puts("I am the parent (main) thread.");
+    for (int thread = 0; thread < started; ++thread)
+        require_pthread(pthread_join(children[thread], NULL), "pthread_join");
+    return started == count ? EXIT_SUCCESS : EXIT_FAILURE;
 }

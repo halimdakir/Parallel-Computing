@@ -20,6 +20,7 @@ a.out
 
 # Extensionless executables
 /pthreads/bankaccount
+/pthreads/bankaccount_mutex
 /pthreads/falsesharing
 /pthreads/gaussian_par
 /pthreads/gaussian_seq

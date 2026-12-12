@@ -1,60 +1,57 @@
-/***************************************************************************
- *
- * false_sharing.c
- *
- * A simple program to show the performance impact of false sharing
- *
- ***************************************************************************/
+/* Each worker owns a counter, but adjacent counters can share a cache line. */
+#include "../support.h"
 
-#include <stdio.h>
-#include <stdlib.h>
+#include <limits.h>
 #include <pthread.h>
 
-#define LOOPS (2000*1000000)
+#define COUNTER_COUNT 3
+#define DEFAULT_ITERATIONS 2000000000
 
-volatile static int a, b, c;
+static volatile unsigned counters[COUNTER_COUNT];
 
-static void *
-inc_a(void *arg)
+typedef struct {
+    volatile unsigned *counter;
+    int iterations;
+} CounterTask;
+
+static void *increment(void *argument)
 {
-    int i;
-    //int a;
-    printf("Create inc_a\n");
-    while (i++ < LOOPS) a++;
-    pthread_exit(0);
+    const CounterTask *task = argument;
+    for (int iteration = 0; iteration < task->iterations; ++iteration)
+        ++*task->counter;
+    return NULL;
 }
 
-static void *
-inc_b(void *arg)
+int main(int argc, char **argv)
 {
-    int i;
-    //int b;
-    printf("Create inc_b\n");
-    while (i++ < LOOPS) b++;
-    pthread_exit(0);
+    int iterations = DEFAULT_ITERATIONS;
+    if (argc > 2 || (argc == 2 && !parse_int(argv[1], 1, INT_MAX, &iterations))) {
+        fprintf(stderr, "Usage: %s [iterations]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    pthread_t workers[COUNTER_COUNT];
+    CounterTask tasks[COUNTER_COUNT];
+    int started = 0;
+    int error = 0;
+    for (; started < COUNTER_COUNT; ++started) {
+        tasks[started] = (CounterTask){&counters[started], iterations};
+        error = pthread_create(&workers[started], NULL, increment, &tasks[started]);
+        if (error) {
+            fprintf(stderr, "pthread_create: %s\n", strerror(error));
+            break;
+        }
+    }
+
+    for (int thread = 0; thread < started; ++thread)
+        require_pthread(pthread_join(workers[thread], NULL), "pthread_join");
+    if (error)
+        return EXIT_FAILURE;
+
+    printf("Counters: %u %u %u\n", counters[0], counters[1], counters[2]);
+    for (int index = 0; index < COUNTER_COUNT; ++index) {
+        if (counters[index] != (unsigned)iterations)
+            return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
 }
-
-static void *
-inc_c(void *arg)
-{
-    int i;
-    //int c;
-    printf("Create inc_c\n");
-    while (i++ < LOOPS) c++;
-    pthread_exit(0);
-}
-
-int
-main(int argc, char **argv)
-{
-    int rc, t;
-    pthread_t tid_a, tid_b, tid_c;
-
-    rc = pthread_create(&tid_a, NULL, inc_a, (void *)t);
-    rc = pthread_create(&tid_b, NULL, inc_b, (void *)t);
-    rc = pthread_create(&tid_c, NULL, inc_c, (void *)t);
-    pthread_join(tid_a, NULL);
-    pthread_join(tid_b, NULL);
-    pthread_join(tid_c, NULL);
-}
-

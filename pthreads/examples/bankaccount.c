@@ -1,54 +1,71 @@
-#include <stdio.h>
-#include <stdlib.h>
+/* Demonstrates a lost update and the mutex that prevents it. */
+#include "../support.h"
+
 #include <pthread.h>
+#include <stdatomic.h>
 
-// Shared Variables
-pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-double bankAccountBalance = 0;
+#define MAX_THREADS 1024
 
-void deposit(double amount) {
-    bankAccountBalance += amount;
-}
+#ifdef BANKACCOUNT_MUTEX
+static pthread_mutex_t balance_lock = PTHREAD_MUTEX_INITIALIZER;
+static long balance;
+#else
+static atomic_long balance;
+#endif
 
-void withdraw(double amount) {
-    bankAccountBalance -= amount;
-}
-
-// utility function to identify even-odd numbers
-unsigned odd(unsigned long num) {
-    return num % 2;
-}
-
-// simulate id performing 1000 transactions
-void do1000Transactions(unsigned long id) {
-    for (int i = 0; i < 1000; i++) {
-        if (odd(id))
-            deposit(100.00); // odd threads deposit
-        else
-            withdraw(100.00); // even threads withdraw
+static void *perform_transactions(void *argument)
+{
+    int id = *(const int *)argument;
+    long amount = id % 2 ? 100 : -100;
+    for (int transaction = 0; transaction < 1000; ++transaction) {
+#ifdef BANKACCOUNT_MUTEX
+        require_pthread(pthread_mutex_lock(&balance_lock), "pthread_mutex_lock");
+        balance += amount;
+        require_pthread(pthread_mutex_unlock(&balance_lock), "pthread_mutex_unlock");
+#else
+        /* Each access is well-defined, but another update can land between them. */
+        long previous = atomic_load_explicit(&balance, memory_order_relaxed);
+        atomic_store_explicit(&balance, previous + amount, memory_order_relaxed);
+#endif
     }
-}
-
-void* child(void* buf) {
-    unsigned long childID = (unsigned long)buf;
-    do1000Transactions(childID);
     return NULL;
 }
 
-int main(int argc, char** argv) {
-    pthread_t *children;
-    unsigned long id = 0;
-    unsigned long nThreads = 0;
-    if (argc > 1)
-        nThreads = atoi(argv[1]);
-    children = malloc( nThreads * sizeof(pthread_t) );
-    for (id = 1; id < nThreads; id++)
-        pthread_create(&(children[id-1]), NULL, child, (void*)id);
-    do1000Transactions(0); // main thread work (id=0)
-    for (id = 1; id < nThreads; id++)
-        pthread_join(children[id-1], NULL);
-    printf("\nThe final account balance with %lu threads is $%.2f.\n\n", nThreads, bankAccountBalance);
-    free(children);
-    pthread_mutex_destroy(&lock);
-    return 0;
+int main(int argc, char **argv)
+{
+    int count = 1;
+    if (argc > 2 || (argc == 2 && !parse_int(argv[1], 1, MAX_THREADS, &count))) {
+        fprintf(stderr, "Usage: %s [threads (1-%d)]\n", argv[0], MAX_THREADS);
+        return EXIT_FAILURE;
+    }
+
+    pthread_t workers[MAX_THREADS - 1];
+    int ids[MAX_THREADS] = {0};
+    int started = 0;
+    int error = 0;
+    for (; started < count - 1; ++started) {
+        ids[started + 1] = started + 1;
+        error = pthread_create(&workers[started], NULL, perform_transactions, &ids[started + 1]);
+        if (error) {
+            fprintf(stderr, "pthread_create: %s\n", strerror(error));
+            break;
+        }
+    }
+
+    if (!error)
+        perform_transactions(&ids[0]);
+    for (int thread = 0; thread < started; ++thread)
+        require_pthread(pthread_join(workers[thread], NULL), "pthread_join");
+
+#ifdef BANKACCOUNT_MUTEX
+    require_pthread(pthread_mutex_destroy(&balance_lock), "pthread_mutex_destroy");
+    long final_balance = balance;
+#else
+    long final_balance = atomic_load_explicit(&balance, memory_order_relaxed);
+#endif
+
+    if (error)
+        return EXIT_FAILURE;
+    printf("The final account balance with %d threads is $%ld.00.\n", count, final_balance);
+    return EXIT_SUCCESS;
 }
