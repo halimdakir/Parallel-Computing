@@ -10,12 +10,12 @@ EXAMPLES = matmul_seq bankaccount falsesharing \
 all: $(PROGRAMS) $(EXAMPLES)
 
 $(PROGRAMS) $(EXAMPLES):
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(THREAD_FLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(THREAD_FLAGS) $(LDFLAGS) -o $@ $(filter %.c,$^) $(LDLIBS)
 
 gaussian_par qsort_par bankaccount falsesharing pthreadcreate1 pthreadcreate2 pthreadcreate3: THREAD_FLAGS = $(PTHREAD_FLAGS)
 
-gaussian_seq: gaussianseq.c
-gaussian_par: gaussianpar.c
+gaussian_seq: gaussianseq.c gaussian.c gaussian.h support.h
+gaussian_par: gaussianpar.c gaussian.c gaussian.h support.h
 qsort_seq: qsortseq.c
 qsort_par: qsortpthread.c
 
