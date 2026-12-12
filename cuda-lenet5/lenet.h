@@ -1,4 +1,4 @@
-﻿/*
+/*
 The MIT License(MIT)
 Copyright(c) 2016 Fan Wen Jie
 
@@ -22,75 +22,70 @@ SOFTWARE.
 */
 // Source: https://github.com/fan-wenjie/LeNet-5
 
-#pragma once
+#ifndef LENET_H
+#define LENET_H
 
-#define LENGTH_KERNEL   5
+#include <stddef.h>
+#include <stdint.h>
 
-#define LENGTH_FEATURE0 32 // Layer 0's input image dimension: 32 x 32
-#define LENGTH_FEATURE1 (LENGTH_FEATURE0 - LENGTH_KERNEL + 1) // Layer 1: 28 x 28
-#define LENGTH_FEATURE2 (LENGTH_FEATURE1 >> 1) // Layer 2: 14 x 14
-#define LENGTH_FEATURE3 (LENGTH_FEATURE2 - LENGTH_KERNEL + 1) // Layer 3: 10 x 10
-#define LENGTH_FEATURE4 (LENGTH_FEATURE3 >> 1) // Layer 4: 5 x 5
-#define LENGTH_FEATURE5 (LENGTH_FEATURE4 - LENGTH_KERNEL + 1) // Layer 5: 1 x 1
+enum {
+    IMAGE_SIDE = 28, INPUT_SIDE = 32, INPUT_VALUES = INPUT_SIDE * INPUT_SIDE,
+    KERNEL_SIDE = 5, KERNEL_VALUES = KERNEL_SIDE * KERNEL_SIDE,
+    C1_CHANNELS = 6, C1_SIDE = 28, P1_SIDE = 14,
+    C2_CHANNELS = 16, C2_SIDE = 10, P2_SIDE = 5,
+    C3_CHANNELS = 120, C3_SIDE = 1, CLASSES = 10,
+    LENET_MAX_BATCH = 1024
+};
 
-#define INPUT           1
-#define LAYER1          6
-#define LAYER2          6
-#define LAYER3          16
-#define LAYER4          16
-#define LAYER5          120
-#define OUTPUT          10
+enum {
+    A_C1 = 0,
+    A_P1 = A_C1 + C1_CHANNELS * C1_SIDE * C1_SIDE,
+    A_C2 = A_P1 + C1_CHANNELS * P1_SIDE * P1_SIDE,
+    A_P2 = A_C2 + C2_CHANNELS * C2_SIDE * C2_SIDE,
+    A_C3 = A_P2 + C2_CHANNELS * P2_SIDE * P2_SIDE,
+    A_OUTPUT = A_C3 + C3_CHANNELS * C3_SIDE * C3_SIDE,
+    ACTIVATION_VALUES = A_OUTPUT + CLASSES
+};
 
-#define ALPHA 0.5
-#define PADDING 2
+enum {
+    W_C1 = 0,
+    W_C2 = W_C1 + C1_CHANNELS * KERNEL_VALUES,
+    W_C3 = W_C2 + C1_CHANNELS * C2_CHANNELS * KERNEL_VALUES,
+    W_OUTPUT = W_C3 + C2_CHANNELS * C3_CHANNELS * KERNEL_VALUES,
+    B_C1 = W_OUTPUT + C3_CHANNELS * CLASSES,
+    B_C2 = B_C1 + C1_CHANNELS,
+    B_C3 = B_C2 + C2_CHANNELS,
+    B_OUTPUT = B_C3 + C3_CHANNELS,
+    PARAMETER_VALUES = B_OUTPUT + CLASSES
+};
 
-typedef unsigned char uint8;
-typedef uint8 image[28][28];
+typedef struct { uint8_t pixels[IMAGE_SIDE * IMAGE_SIDE]; } Image;
+typedef struct { double values[PARAMETER_VALUES]; } LeNet5;
+typedef struct { double values[ACTIVATION_VALUES]; } Feature;
 
-typedef struct LeNet5
-{
-    double weight0_1[INPUT][LAYER1][LENGTH_KERNEL][LENGTH_KERNEL];
-    double weight2_3[LAYER2][LAYER3][LENGTH_KERNEL][LENGTH_KERNEL];
-    double weight4_5[LAYER4][LAYER5][LENGTH_KERNEL][LENGTH_KERNEL];
-    double weight5_6[LAYER5 * LENGTH_FEATURE5 * LENGTH_FEATURE5][OUTPUT];
-
-    double bias0_1[LAYER1];
-    double bias2_3[LAYER3];
-    double bias4_5[LAYER5];
-    double bias5_6[OUTPUT];
-} LeNet5;
-
-typedef struct Feature
-{
-    double input[INPUT][LENGTH_FEATURE0][LENGTH_FEATURE0];
-    double layer1[LAYER1][LENGTH_FEATURE1][LENGTH_FEATURE1];
-    double layer2[LAYER2][LENGTH_FEATURE2][LENGTH_FEATURE2];
-    double layer3[LAYER3][LENGTH_FEATURE3][LENGTH_FEATURE3];
-    double layer4[LAYER4][LENGTH_FEATURE4][LENGTH_FEATURE4];
-    double layer5[LAYER5][LENGTH_FEATURE5][LENGTH_FEATURE5];
-    double output[OUTPUT];
-} Feature;
-
-void TrainBatch(LeNet5 *lenet, image *inputs, uint8 *labels, int batchSize);
-void Train(LeNet5 *lenet, image input, uint8 label);
-uint8 Predict(LeNet5 *lenet, image input, uint8 count);
-void Initial(LeNet5 *lenet);
-void PrintResult(int confusion_matrix[OUTPUT][OUTPUT]);
-
-// ADD THIS BLOCK FOR CUDA:
-// Added extern "C" so that the CUDA code (compiled as C++) can correctly
-// call functions from lenet.c (compiled as C).
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-    void TrainBatch_CUDA(LeNet5 *lenet, image *inputs, uint8 *labels, int batchSize);
-    void Predict_Batch_CUDA(LeNet5 *lenet, image *inputs, uint8 *results, int batchSize);
+void lenet_initialize(LeNet5 *model, uint32_t seed);
+void lenet_preprocess(const Image *image, double input[INPUT_VALUES]);
+void lenet_forward(const LeNet5 *model, const double input[INPUT_VALUES], Feature *features);
+double lenet_loss(const Feature *features, unsigned label);
+int lenet_accumulate(const LeNet5 *model, const double input[INPUT_VALUES], const Feature *features,
+                     unsigned label, LeNet5 *gradient);
+int lenet_apply(LeNet5 *model, const LeNet5 *gradient, size_t count);
+int lenet_classify(const double scores[CLASSES]);
 
-    void backward(LeNet5 *lenet, LeNet5 *deltas, Feature *errors, Feature *features, double(*actiongrad)(double));
-    void load_target(Feature *features, Feature *errors, int label);
-    double relugrad(double y);
+typedef struct LenetCuda LenetCuda;
+LenetCuda *lenet_cuda_create(size_t capacity);
+int lenet_cuda_destroy(LenetCuda *context);
+int lenet_cuda_upload(LenetCuda *context, const LeNet5 *model);
+/* Returned storage belongs to the context and is reused on subsequent calls. */
+const Feature *lenet_cuda_features(LenetCuda *context, const double *inputs, size_t count);
+const double *lenet_cuda_scores(LenetCuda *context, const double *inputs, size_t count);
 
 #ifdef __cplusplus
 }
+#endif
+
 #endif

@@ -23,314 +23,252 @@ SOFTWARE.
 // Source: https://github.com/fan-wenjie/LeNet-5
 
 #include "lenet.h"
-#include <memory.h>
-#include <time.h>
-#include <stdlib.h>
-#include <stdio.h>
+
 #include <math.h>
+#include <string.h>
 
-#define GETLENGTH(array) (sizeof(array)/sizeof(*(array)))
-
-#define GETCOUNT(array)  (sizeof(array)/sizeof(double))
-
-#define FOREACH(i,count) for (int i = 0; i < count; ++i)
-
-#define CONVOLUTE_VALID(input,output,weight)											\
-{																						\
-	FOREACH(o0,GETLENGTH(output))														\
-		FOREACH(o1,GETLENGTH(*(output)))												\
-			FOREACH(w0,GETLENGTH(weight))												\
-				FOREACH(w1,GETLENGTH(*(weight)))										\
-					(output)[o0][o1] += (input)[o0 + w0][o1 + w1] * (weight)[w0][w1];	\
-}
-
-#define CONVOLUTE_FULL(input,output,weight)												\
-{																						\
-	FOREACH(i0,GETLENGTH(input))														\
-		FOREACH(i1,GETLENGTH(*(input)))													\
-			FOREACH(w0,GETLENGTH(weight))												\
-				FOREACH(w1,GETLENGTH(*(weight)))										\
-					(output)[i0 + w0][i1 + w1] += (input)[i0][i1] * (weight)[w0][w1];	\
-}
-
-// Similar functionality as the code in Figure 16.4 of the textbook
-#define CONVOLUTION_FORWARD(input,output,weight,bias,action)					\
-{																				\
-	for (int x = 0; x < GETLENGTH(weight); ++x)									\
-		for (int y = 0; y < GETLENGTH(*weight); ++y)							\
-			CONVOLUTE_VALID(input[x], output[y], weight[x][y]);					\
-	FOREACH(j, GETLENGTH(output))												\
-		FOREACH(i, GETCOUNT(output[j]))											\
-		((double *)output[j])[i] = action(((double *)output[j])[i] + bias[j]);	\
-}
-
-#define CONVOLUTION_BACKWARD(input,inerror,outerror,weight,wd,bd,actiongrad)\
-{																			\
-	for (int x = 0; x < GETLENGTH(weight); ++x)								\
-		for (int y = 0; y < GETLENGTH(*weight); ++y)						\
-			CONVOLUTE_FULL(outerror[y], inerror[x], weight[x][y]);			\
-	FOREACH(i, GETCOUNT(inerror))											\
-		((double *)inerror)[i] *= actiongrad(((double *)input)[i]);			\
-	FOREACH(j, GETLENGTH(outerror))											\
-		FOREACH(i, GETCOUNT(outerror[j]))									\
-		bd[j] += ((double *)outerror[j])[i];								\
-	for (int x = 0; x < GETLENGTH(weight); ++x)								\
-		for (int y = 0; y < GETLENGTH(*weight); ++y)						\
-			CONVOLUTE_VALID(input[x], wd[x][y], outerror[y]);				\
-}
-
-// Similar functionality as the code in Figure 16.5 of the textbook
-#define SUBSAMP_MAX_FORWARD(input,output)														\
-{																								\
-	const int len0 = GETLENGTH(*(input)) / GETLENGTH(*(output));								\
-	const int len1 = GETLENGTH(**(input)) / GETLENGTH(**(output));								\
-	FOREACH(i, GETLENGTH(output))																\
-	FOREACH(o0, GETLENGTH(*(output)))															\
-	FOREACH(o1, GETLENGTH(**(output)))															\
-	{																							\
-		int x0 = 0, x1 = 0, ismax;																\
-		FOREACH(l0, len0)																		\
-			FOREACH(l1, len1)																	\
-		{																						\
-			ismax = input[i][o0*len0 + l0][o1*len1 + l1] > input[i][o0*len0 + x0][o1*len1 + x1];\
-			x0 += ismax * (l0 - x0);															\
-			x1 += ismax * (l1 - x1);															\
-		}																						\
-		output[i][o0][o1] = input[i][o0*len0 + x0][o1*len1 + x1];								\
-	}																							\
-}
-
-#define SUBSAMP_MAX_BACKWARD(input,inerror,outerror)											\
-{																								\
-	const int len0 = GETLENGTH(*(inerror)) / GETLENGTH(*(outerror));							\
-	const int len1 = GETLENGTH(**(inerror)) / GETLENGTH(**(outerror));							\
-	FOREACH(i, GETLENGTH(outerror))																\
-	FOREACH(o0, GETLENGTH(*(outerror)))															\
-	FOREACH(o1, GETLENGTH(**(outerror)))														\
-	{																							\
-		int x0 = 0, x1 = 0, ismax;																\
-		FOREACH(l0, len0)																		\
-			FOREACH(l1, len1)																	\
-		{																						\
-			ismax = input[i][o0*len0 + l0][o1*len1 + l1] > input[i][o0*len0 + x0][o1*len1 + x1];\
-			x0 += ismax * (l0 - x0);															\
-			x1 += ismax * (l1 - x1);															\
-		}																						\
-		inerror[i][o0*len0 + x0][o1*len1 + x1] = outerror[i][o0][o1];							\
-	}																							\
-}
-
-#define DOT_PRODUCT_FORWARD(input,output,weight,bias,action)				\
-{																			\
-	for (int x = 0; x < GETLENGTH(weight); ++x)								\
-		for (int y = 0; y < GETLENGTH(*weight); ++y)						\
-			((double *)output)[y] += ((double *)input)[x] * weight[x][y];	\
-	FOREACH(j, GETLENGTH(bias))												\
-		((double *)output)[j] = action(((double *)output)[j] + bias[j]);	\
-}
-
-#define DOT_PRODUCT_BACKWARD(input,inerror,outerror,weight,wd,bd,actiongrad)	\
-{																				\
-	for (int x = 0; x < GETLENGTH(weight); ++x)									\
-		for (int y = 0; y < GETLENGTH(*weight); ++y)							\
-			((double *)inerror)[x] += ((double *)outerror)[y] * weight[x][y];	\
-	FOREACH(i, GETCOUNT(inerror))												\
-		((double *)inerror)[i] *= actiongrad(((double *)input)[i]);				\
-	FOREACH(j, GETLENGTH(outerror))												\
-		bd[j] += ((double *)outerror)[j];										\
-	for (int x = 0; x < GETLENGTH(weight); ++x)									\
-		for (int y = 0; y < GETLENGTH(*weight); ++y)							\
-			wd[x][y] += ((double *)input)[x] * ((double *)outerror)[y];			\
-}
-
-double relu(double x)
+static void fill_weights(double *values, int inputs, int outputs, int area, uint32_t *state)
 {
-	return x*(x > 0);
+    const double scale = sqrt(6.0 / (area * (inputs + outputs)));
+    for (int i = 0; i < inputs * outputs * area; ++i) {
+        *state = UINT32_C(1664525) * *state + UINT32_C(1013904223);
+        values[i] = scale * (2.0 * (*state / 4294967296.0) - 1.0);
+    }
 }
 
-double relugrad(double y)
+void lenet_initialize(LeNet5 *model, uint32_t seed)
 {
-	return y > 0;
+    *model = (LeNet5){0};
+    fill_weights(model->values + W_C1, 1, C1_CHANNELS, KERNEL_VALUES, &seed);
+    fill_weights(model->values + W_C2, C1_CHANNELS, C2_CHANNELS, KERNEL_VALUES, &seed);
+    fill_weights(model->values + W_C3, C2_CHANNELS, C3_CHANNELS, KERNEL_VALUES, &seed);
+    fill_weights(model->values + W_OUTPUT, C3_CHANNELS, CLASSES, 1, &seed);
 }
 
-static void forward(LeNet5 *lenet, Feature *features, double(*action)(double))
+void lenet_preprocess(const Image *image, double input[INPUT_VALUES])
 {
-	CONVOLUTION_FORWARD(features->input, features->layer1, lenet->weight0_1, lenet->bias0_1, action);
-	SUBSAMP_MAX_FORWARD(features->layer1, features->layer2);
-	CONVOLUTION_FORWARD(features->layer2, features->layer3, lenet->weight2_3, lenet->bias2_3, action);
-	SUBSAMP_MAX_FORWARD(features->layer3, features->layer4);
-	CONVOLUTION_FORWARD(features->layer4, features->layer5, lenet->weight4_5, lenet->bias4_5, action);
-	DOT_PRODUCT_FORWARD(features->layer5, features->output, lenet->weight5_6, lenet->bias5_6, action);
+    const int pixels = IMAGE_SIDE * IMAGE_SIDE;
+    double sum = 0, squares = 0;
+    memset(input, 0, INPUT_VALUES * sizeof(*input));
+    for (int i = 0; i < pixels; ++i) {
+        const double value = image->pixels[i];
+        sum += value;
+        squares += value * value;
+    }
+    const double mean = sum / pixels;
+    const double variance = squares / pixels - mean * mean;
+    if (variance <= 0.0)
+        return;
+
+    const double inverse_stddev = 1.0 / sqrt(variance);
+    const int padding = (INPUT_SIDE - IMAGE_SIDE) / 2;
+    for (int row = 0; row < IMAGE_SIDE; ++row) {
+        for (int column = 0; column < IMAGE_SIDE; ++column) {
+            input[(row + padding) * INPUT_SIDE + column + padding] =
+                (image->pixels[row * IMAGE_SIDE + column] - mean) * inverse_stddev;
+        }
+    }
 }
 
-void backward(LeNet5 *lenet, LeNet5 *deltas, Feature *errors, Feature *features, double(*actiongrad)(double))
+static double relu(double value)
 {
-	DOT_PRODUCT_BACKWARD(features->layer5, errors->layer5, errors->output, lenet->weight5_6, deltas->weight5_6, deltas->bias5_6, actiongrad);
-	CONVOLUTION_BACKWARD(features->layer4, errors->layer4, errors->layer5, lenet->weight4_5, deltas->weight4_5, deltas->bias4_5, actiongrad);
-	SUBSAMP_MAX_BACKWARD(features->layer3, errors->layer3, errors->layer4);
-	CONVOLUTION_BACKWARD(features->layer2, errors->layer2, errors->layer3, lenet->weight2_3, deltas->weight2_3, deltas->bias2_3, actiongrad);
-	SUBSAMP_MAX_BACKWARD(features->layer1, errors->layer1, errors->layer2);
-	CONVOLUTION_BACKWARD(features->input, errors->input, errors->layer1, lenet->weight0_1, deltas->weight0_1, deltas->bias0_1, actiongrad);
+    return value < 0.0 ? 0.0 : value;
 }
 
-static inline void load_input(Feature *features, image input)
+static void convolution(const double *input, double *output, const double *weights, const double *bias,
+                        int input_channels, int output_channels, int input_side, int output_side)
 {
-	double (*layer0)[LENGTH_FEATURE0][LENGTH_FEATURE0] = features->input;
-	const long sz = sizeof(image) / sizeof(**input);
-	double mean = 0, std = 0;
-	FOREACH(j, sizeof(image) / sizeof(*input))
-		FOREACH(k, sizeof(*input) / sizeof(**input))
-	{
-		mean += input[j][k];
-		std += input[j][k] * input[j][k];
-	}
-	mean /= sz;
-	std = sqrt(std / sz - mean*mean);
-	FOREACH(j, sizeof(image) / sizeof(*input))
-		FOREACH(k, sizeof(*input) / sizeof(**input))
-	{
-		layer0[0][j + PADDING][k + PADDING] = (input[j][k] - mean) / std;
-	}
+    for (int oc = 0; oc < output_channels; ++oc) {
+        for (int row = 0; row < output_side; ++row) {
+            for (int col = 0; col < output_side; ++col) {
+                double sum = 0.0;
+                for (int ic = 0; ic < input_channels; ++ic) {
+                    const double *filter = weights + (ic * output_channels + oc) * KERNEL_VALUES;
+                    const double *plane = input + ic * input_side * input_side;
+                    for (int y = 0; y < KERNEL_SIDE; ++y) {
+                        for (int x = 0; x < KERNEL_SIDE; ++x)
+                            sum += plane[(row + y) * input_side + col + x] * filter[y * KERNEL_SIDE + x];
+                    }
+                }
+                output[(oc * output_side + row) * output_side + col] = relu(sum + bias[oc]);
+            }
+        }
+    }
 }
 
-static inline void softmax(double input[OUTPUT], double loss[OUTPUT], int label, int count)
+static int pool_winner(const double *plane, int side, int row, int column)
 {
-	double inner = 0;
-	for (int i = 0; i < count; ++i)
-	{
-		double res = 0;
-		for (int j = 0; j < count; ++j)
-		{
-			res += exp(input[j] - input[i]);
-		}
-		loss[i] = 1. / res;
-		inner -= loss[i] * loss[i];
-	}
-	inner += loss[label];
-	for (int i = 0; i < count; ++i)
-	{
-		loss[i] *= (i == label) - loss[i] - inner;
-	}
+    const int first = 2 * row * side + 2 * column;
+    int winner = first;
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            const int candidate = first + y * side + x;
+            if (plane[candidate] > plane[winner])
+                winner = candidate;
+        }
+    }
+    return winner;
 }
 
-void load_target(Feature *features, Feature *errors, int label)
+static void pool(const double *input, double *output, int channels, int size)
 {
-	double *output = (double *)features->output;
-	double *error = (double *)errors->output;
-	softmax(output, error, label, GETCOUNT(features->output));
+    const int side = 2 * size;
+    for (int channel = 0; channel < channels; ++channel) {
+        const double *plane = input + channel * side * side;
+        for (int row = 0; row < size; ++row) {
+            for (int col = 0; col < size; ++col)
+                output[(channel * size + row) * size + col] = plane[pool_winner(plane, side, row, col)];
+        }
+    }
 }
 
-static uint8 get_result(Feature *features, uint8 count)
+void lenet_forward(const LeNet5 *model, const double input[INPUT_VALUES], Feature *features)
 {
-	double *output = (double *)features->output; 
-	const int outlen = GETCOUNT(features->output);
-	uint8 result = 0;
-	double maxvalue = *output;
-	for (uint8 i = 1; i < count; ++i)
-	{
-		if (output[i] > maxvalue)
-		{
-			maxvalue = output[i];
-			result = i;
-		}
-	}
-	return result;
+    const double *p = model->values;
+    double *a = features->values;
+    convolution(input, a + A_C1, p + W_C1, p + B_C1, 1, C1_CHANNELS, INPUT_SIDE, C1_SIDE);
+    pool(a + A_C1, a + A_P1, C1_CHANNELS, P1_SIDE);
+    convolution(a + A_P1, a + A_C2, p + W_C2, p + B_C2, C1_CHANNELS, C2_CHANNELS, P1_SIDE, C2_SIDE);
+    pool(a + A_C2, a + A_P2, C2_CHANNELS, P2_SIDE);
+    convolution(a + A_P2, a + A_C3, p + W_C3, p + B_C3, C2_CHANNELS, C3_CHANNELS, P2_SIDE, C3_SIDE);
+    for (int output = 0; output < CLASSES; ++output) {
+        double sum = 0.0;
+        for (int input_index = 0; input_index < C3_CHANNELS; ++input_index)
+            sum += a[A_C3 + input_index] * p[W_OUTPUT + input_index * CLASSES + output];
+        a[A_OUTPUT + output] = relu(sum + p[B_OUTPUT + output]);
+    }
 }
 
-static double f64rand()
+int lenet_classify(const double scores[CLASSES])
 {
-	static int randbit = 0;
-	if (!randbit)
-	{
-		srand(42);  // Fixed seed for reproducibility
-		for (int i = RAND_MAX; i; i >>= 1, ++randbit);
-	}
-	unsigned long long lvalue = 0x4000000000000000L;
-	int i = 52 - randbit;
-	for (; i > 0; i -= randbit)
-		lvalue |= (unsigned long long)rand() << i;
-	lvalue |= (unsigned long long)rand() >> -i;
-	return *(double *)&lvalue - 3;
+    int best = 0;
+    for (int i = 0; i < CLASSES; ++i) {
+        if (!isfinite(scores[i]))
+            return -1;
+        if (scores[i] > scores[best])
+            best = i;
+    }
+    return best;
 }
 
-void TrainBatch(LeNet5 *lenet, image *inputs, uint8 *labels, int batchSize)
+/* Half squared error on softmax probabilities, differentiated through the output ReLU. */
+static double output_loss(const double *scores, unsigned label, double *gradient)
 {
-	double buffer[GETCOUNT(LeNet5)] = { 0 };
-	int i = 0;
-	for (i = 0; i < batchSize; ++i)
-	{ // For each training image
-		Feature features = { 0 };
-		Feature errors = { 0 };
-		LeNet5	deltas = { 0 };
-		load_input(&features, inputs[i]);
-		forward(lenet, &features, relu); // Forward propagation
-		load_target(&features, &errors, labels[i]);
-		backward(lenet, &deltas, &errors, &features, relugrad); // Backpropagation
-		FOREACH(j, GETCOUNT(LeNet5))
-				buffer[j] += ((double *)&deltas)[j];
-	}
-	double k = ALPHA / batchSize;
-	FOREACH(i, GETCOUNT(LeNet5))
-		((double *)lenet)[i] += k * buffer[i];
+    const int best = lenet_classify(scores);
+    if (best < 0 || label >= CLASSES)
+        return NAN;
+
+    double probability[CLASSES], total = 0.0;
+    for (int i = 0; i < CLASSES; ++i) {
+        probability[i] = exp(scores[i] - scores[best]);
+        total += probability[i];
+    }
+
+    double difference[CLASSES], loss = 0.0, inner = 0.0;
+    for (unsigned i = 0; i < CLASSES; ++i) {
+        probability[i] /= total;
+        difference[i] = probability[i] - (i == label);
+        loss += 0.5 * difference[i] * difference[i];
+        inner += difference[i] * probability[i];
+    }
+    if (gradient) {
+        for (int i = 0; i < CLASSES; ++i)
+            gradient[i] = scores[i] > 0.0 ? probability[i] * (difference[i] - inner) : 0.0;
+    }
+    return loss;
 }
 
-void Train(LeNet5 *lenet, image input, uint8 label)
+double lenet_loss(const Feature *features, unsigned label)
 {
-	Feature features = { 0 };
-	Feature errors = { 0 };
-	LeNet5 deltas = { 0 };
-	load_input(&features, input);
-	forward(lenet, &features, relu);
-	load_target(&features, &errors, label);
-	backward(lenet, &deltas, &errors, &features, relugrad);
-	FOREACH(i, GETCOUNT(LeNet5))
-		((double *)lenet)[i] += ALPHA * ((double *)&deltas)[i];
+    return output_loss(features->values + A_OUTPUT, label, NULL);
 }
 
-uint8 Predict(LeNet5 *lenet, image input,uint8 count)
+static void convolution_gradient(const double *input, const double *output, const double *errors,
+                                 double *input_errors, const double *weights, double *d_weights,
+                                 double *d_bias, int input_channels, int output_channels,
+                                 int input_side, int output_side)
 {
-	Feature features = { 0 };
-	load_input(&features, input);
-	forward(lenet, &features, relu);
-	return get_result(&features, count);
+    for (int oc = 0; oc < output_channels; ++oc) {
+        for (int row = 0; row < output_side; ++row) {
+            for (int col = 0; col < output_side; ++col) {
+                const int index = (oc * output_side + row) * output_side + col;
+                const double delta = errors[index];
+                if (output[index] <= 0.0 || delta == 0.0)
+                    continue;
+                d_bias[oc] += delta;
+                for (int ic = 0; ic < input_channels; ++ic) {
+                    const int filter = (ic * output_channels + oc) * KERNEL_VALUES;
+                    for (int y = 0; y < KERNEL_SIDE; ++y) {
+                        for (int x = 0; x < KERNEL_SIDE; ++x) {
+                            const int entry = (ic * input_side + row + y) * input_side + col + x;
+                            const int weight = filter + y * KERNEL_SIDE + x;
+                            d_weights[weight] += input[entry] * delta;
+                            if (input_errors)
+                                input_errors[entry] += weights[weight] * delta;
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
-void Initial(LeNet5 *lenet)
+static void pool_gradient(const double *input, const double *errors, double *input_errors,
+                          int channels, int size)
 {
-	for (double *pos = (double *)lenet->weight0_1; pos < (double *)lenet->bias0_1; *pos++ = f64rand());
-	for (double *pos = (double *)lenet->weight0_1; pos < (double *)lenet->weight2_3; *pos++ *= sqrt(6.0 / (LENGTH_KERNEL * LENGTH_KERNEL * (INPUT + LAYER1))));
-	for (double *pos = (double *)lenet->weight2_3; pos < (double *)lenet->weight4_5; *pos++ *= sqrt(6.0 / (LENGTH_KERNEL * LENGTH_KERNEL * (LAYER2 + LAYER3))));
-	for (double *pos = (double *)lenet->weight4_5; pos < (double *)lenet->weight5_6; *pos++ *= sqrt(6.0 / (LENGTH_KERNEL * LENGTH_KERNEL * (LAYER4 + LAYER5))));
-	for (double *pos = (double *)lenet->weight5_6; pos < (double *)lenet->bias0_1; *pos++ *= sqrt(6.0 / (LAYER5 + OUTPUT)));
-	for (int *pos = (int *)lenet->bias0_1; pos < (int *)(lenet + 1); *pos++ = 0);
+    const int side = 2 * size;
+    for (int channel = 0; channel < channels; ++channel) {
+        const int offset = channel * side * side;
+        for (int row = 0; row < size; ++row) {
+            for (int col = 0; col < size; ++col) {
+                const int winner = pool_winner(input + offset, side, row, col);
+                input_errors[offset + winner] = errors[(channel * size + row) * size + col];
+            }
+        }
+    }
 }
 
-void PrintResult(int confusion_matrix[OUTPUT][OUTPUT])
+int lenet_accumulate(const LeNet5 *model, const double input[INPUT_VALUES], const Feature *features,
+                     unsigned label, LeNet5 *gradient)
 {
-	// Print the confusion matrix
-	printf("%15sPredicted label\n%10s", " ", " ");
-	for (int col = 0; col < 10; col++)
-		printf("%6d", col);
-	printf("%10s\n", "Total");
-	for (int n = 0; n < 70; n++)
-		printf("%s", "-");
-	printf("\nTrue label\n");
-	int row_labels = 0;
-	int total = 0;
-	for (int row = 0; row < 10; row++) {
-		row_labels = 0;
-		printf("%10d", row);
-		for (int col = 0; col < 10; col++) {
-			printf("%6d", confusion_matrix[row][col]);
-			row_labels += confusion_matrix[row][col];
-		}
-		printf("%10d\n", row_labels);
-		total += row_labels;
-	}
-	for (int n = 0; n < 70; n++)
-		printf("%s", "-");
-	printf("\n%67s = %10d\n", "Total number of input images tested", total);
-	for (int n = 0; n < 70; n++)
-		printf("%s", "-");
-	printf("\n");
+    Feature errors = {0};
+    double *e = errors.values;
+    double *g = gradient->values;
+    const double *a = features->values, *p = model->values;
+    if (!isfinite(output_loss(a + A_OUTPUT, label, e + A_OUTPUT)))
+        return 0;
+
+    for (int output = 0; output < CLASSES; ++output) {
+        const double delta = e[A_OUTPUT + output];
+        g[B_OUTPUT + output] += delta;
+        for (int i = 0; i < C3_CHANNELS; ++i) {
+            const int weight = W_OUTPUT + i * CLASSES + output;
+            g[weight] += a[A_C3 + i] * delta;
+            e[A_C3 + i] += p[weight] * delta;
+        }
+    }
+
+    convolution_gradient(a + A_P2, a + A_C3, e + A_C3, e + A_P2, p + W_C3,
+                         g + W_C3, g + B_C3, C2_CHANNELS, C3_CHANNELS, P2_SIDE, C3_SIDE);
+    pool_gradient(a + A_C2, e + A_P2, e + A_C2, C2_CHANNELS, P2_SIDE);
+    convolution_gradient(a + A_P1, a + A_C2, e + A_C2, e + A_P1, p + W_C2,
+                         g + W_C2, g + B_C2, C1_CHANNELS, C2_CHANNELS, P1_SIDE, C2_SIDE);
+    pool_gradient(a + A_C1, e + A_P1, e + A_C1, C1_CHANNELS, P1_SIDE);
+    convolution_gradient(input, a + A_C1, e + A_C1, NULL, p + W_C1,
+                         g + W_C1, g + B_C1, 1, C1_CHANNELS, INPUT_SIDE, C1_SIDE);
+    return 1;
+}
+
+int lenet_apply(LeNet5 *model, const LeNet5 *gradient, size_t count)
+{
+    if (!count)
+        return 0;
+    const double scale = 0.5 / count;
+    for (int i = 0; i < PARAMETER_VALUES; ++i) {
+        if (!isfinite(model->values[i] - scale * gradient->values[i]))
+            return 0;
+    }
+    for (int i = 0; i < PARAMETER_VALUES; ++i)
+        model->values[i] -= scale * gradient->values[i];
+    return 1;
 }
