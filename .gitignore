@@ -1,3 +1,47 @@
-cmake-build-*/
+# Private lab material and local data
+/description/
+/cuda-lenet5/data/
+/cuda-lenet5/*-idx[13]-ubyte
+/cuda-lenet5/*-idx[13]-ubyte.gz
+
+# IDE and platform metadata
 .idea/
+.vscode/
+.DS_Store
+._*
+
+# Build output
+build/
+cmake-build-*/
 *.o
+*.obj
+*.exe
+a.out
+
+# Extensionless executables
+/pthreads/bankaccount
+/pthreads/falsesharing
+/pthreads/gaussian_par
+/pthreads/gaussian_seq
+/pthreads/matmul_seq
+/pthreads/pthreadcreate
+/pthreads/pthreadcreate1
+/pthreads/pthreadcreate2
+/pthreads/pthreadcreate3
+/pthreads/qsort_par
+/pthreads/qsort_seq
+/pthreads/qsortpthread
+/pthreads/qsortseq
+/cuda/odd-even-sort/oddevensort_seq
+/cuda/odd-even-sort/oddevensort_task1
+/cuda/odd-even-sort/oddevensort_task2
+/cuda/gauss-jordan/gauss_sequential
+/cuda/gauss-jordan/gauss_parallel
+/cuda-lenet5/lenet_cpu
+/cuda-lenet5/lenet_gpu
+
+# Generated output and historical benchmark logs
+results/
+results.txt
+lab1_results*.txt
+*.log
