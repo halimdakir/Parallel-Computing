@@ -1,6 +1,9 @@
 # Private lab material and local data
 /description/
 /cuda-lenet5/data/
+/cuda-lenet5/models/
+/cuda-lenet5/*.weights
+/cuda-lenet5/*.ckpt
 /cuda-lenet5/*-idx[13]-ubyte
 /cuda-lenet5/*-idx[13]-ubyte.gz
 

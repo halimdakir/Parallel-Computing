@@ -1,39 +1,43 @@
 # CUDA LeNet-5
 
-This LeNet-5 variant pads 28 × 28 MNIST images to 32 × 32, then applies three convolution stages, two max-pooling stages, and a ten-class output. CUDA processes the forward pass across a mini-batch. The host computes gradients and updates model parameters.
+This LeNet-5 variant standardizes each MNIST image and pads it from 28 × 28 to 32 × 32. It uses three 5 × 5 convolutions with 6, 16, and 120 output channels, two 2 × 2 max-pooling layers, and a dense layer with ten outputs. Training uses ReLU activations and squared error on softmax probabilities.
 
-## Build and run
+CUDA runs batched forward propagation in double precision. The CPU computes gradients and updates the weights. Training downloads the activations needed for backpropagation. Classification downloads only the ten scores per image, and its weights are uploaded once before evaluation.
 
-The programs expect the four unpacked MNIST IDX files in their working directory. Keep those files local. From the repository root, build and run the CPU baseline with GCC and GNU Make.
+## CPU build and run
+
+From the repository root, use GCC, GNU Make, and Python 3 for the checks.
 
 ```sh
-make -C cuda-lenet5 -f Makefile.local lenet_cpu
-(cd cuda-lenet5 && ./lenet_cpu)
+make -C cuda-lenet5 check-cpu
+./cuda-lenet5/build/lenet_cpu --data-dir cuda-lenet5 --train-limit 4000 --batch-size 64
 ```
 
-## Colab verification
+Place the four unpacked MNIST IDX files in the data directory. With no limits, the program trains on the full training split for one epoch, then classifies the full test split. The default batch size is 300 and the seed is 42. A final partial batch is included. Each run prints accuracy and a confusion matrix with true labels as rows and predictions as columns.
 
-Use a T4 GPU runtime, place the same four IDX files in `cuda-lenet5/`, and run a Bash cell from the repository root.
+## Colab
+
+In a GPU-enabled Colab session, run a Bash cell from the repository root.
 
 ```sh
 set -euo pipefail
-nvidia-smi --query-gpu=name,driver_version --format=csv
+nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv
 nvcc --version
-make -B -C cuda-lenet5 -f Makefile.t4
-
-mkdir -p results
-report=$(mktemp -d "$PWD/results/colab-lenet5-XXXXXX")
-printf 'Verification logs: %s\n' "$report"
-for mode in cpu gpu; do
-  (cd cuda-lenet5 && "./lenet_$mode") 2>&1 | tee "$report/$mode.log"
-  if grep -Fq 'CUDA kernel error:' "$report/$mode.log"; then
-    exit 1
-  fi
-  grep -Eq 'Total number of input images tested[[:space:]]*=[[:space:]]*10000$' "$report/$mode.log"
-done
+cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader -i 0)
+export CUDA_ARCH="sm_${cap//./}"
+make -B -C cuda-lenet5 check-gpu
 ```
 
-Both programs train on 60,000 images with a batch size of 300 and evaluate 10,000 test images. The commands check the number of predictions behind each confusion matrix. Comparable wall-clock timings and CPU/GPU numerical parity checks are pending.
+The parity check uses the same fixed inputs and initial weights for both paths. It compares all intermediate activations, a batch gradient, the updated parameters, and classification scores using absolute and relative tolerances. Predicted classes must agree exactly. The default build disables contraction on both paths to make the comparison easier to interpret. GPU validation is pending.
+
+After parity passes, run the GPU training and classification workflow, or benchmark both backends with the same options. Keep the benchmark command in the same Bash cell to reuse the selected architecture.
+
+```sh
+./cuda-lenet5/build/lenet_gpu --data-dir cuda-lenet5
+bash cuda-lenet5/run_all.sh --data-dir "$PWD/cuda-lenet5" --seed 42
+```
+
+The benchmark writes a fresh local report under `cuda-lenet5/results/`. Monotonic wall-clock intervals cover training and classification separately. They include the transfers needed for each phase and exclude dataset loading, workspace allocation, and report printing.
 
 ## Attribution
 
