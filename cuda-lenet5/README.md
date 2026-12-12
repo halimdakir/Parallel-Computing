@@ -11,16 +11,29 @@ make -C cuda-lenet5 -f Makefile.local lenet_cpu
 (cd cuda-lenet5 && ./lenet_cpu)
 ```
 
-For a T4-backed Colab session, run from a source-only copy and provide the same data files.
+## Colab verification
+
+Use a T4 GPU runtime, place the same four IDX files in `cuda-lenet5/`, and run a Bash cell from the repository root.
 
 ```sh
-nvidia-smi
+set -euo pipefail
+nvidia-smi --query-gpu=name,driver_version --format=csv
 nvcc --version
-make -C cuda-lenet5 -f Makefile.t4
-(cd cuda-lenet5 && ./lenet_gpu)
+make -B -C cuda-lenet5 -f Makefile.t4
+
+mkdir -p results
+report=$(mktemp -d "$PWD/results/colab-lenet5-XXXXXX")
+printf 'Verification logs: %s\n' "$report"
+for mode in cpu gpu; do
+  (cd cuda-lenet5 && "./lenet_$mode") 2>&1 | tee "$report/$mode.log"
+  if grep -Fq 'CUDA kernel error:' "$report/$mode.log"; then
+    exit 1
+  fi
+  grep -Eq 'Total number of input images tested[[:space:]]*=[[:space:]]*10000$' "$report/$mode.log"
+done
 ```
 
-Both programs train on 60,000 images with a batch size of 300 and evaluate 10,000 test images. They print accuracy, a confusion matrix, and phase timings. Comparable wall-clock results and CPU/GPU numerical verification are pending.
+Both programs train on 60,000 images with a batch size of 300 and evaluate 10,000 test images. The commands check the number of predictions behind each confusion matrix. Comparable wall-clock timings and CPU/GPU numerical parity checks are pending.
 
 ## Attribution
 

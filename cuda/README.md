@@ -11,18 +11,36 @@ make -C cuda/odd-even-sort oddevensort_seq
 make -C cuda/gauss-jordan gauss_sequential
 ```
 
-In a GPU-enabled Colab session, run from a source-only copy of the repository.
+## Colab verification
+
+Use a GPU runtime and run the following in a Bash cell from the repository root.
 
 ```sh
-nvidia-smi
+set -euo pipefail
+nvidia-smi --query-gpu=name,driver_version --format=csv
 nvcc --version
-make -C cuda/odd-even-sort
-make -C cuda/gauss-jordan
-./cuda/gauss-jordan/gauss_sequential -n 8 -I fast -P 1
-./cuda/gauss-jordan/gauss_parallel -n 8 -I fast -P 1
+make -B -C cuda/odd-even-sort
+make -B -C cuda/gauss-jordan
+
+mkdir -p results
+report=$(mktemp -d results/colab-cuda-XXXXXX)
+printf 'Verification logs: %s\n' "$report"
+for program in oddevensort_task1 oddevensort_task2; do
+  "./cuda/odd-even-sort/$program" 2>&1 | tee "$report/$program.log"
+  status=$(grep -F 'The output is sorted?:' "$report/$program.log" | tail -n 1)
+  test "$status" = 'The output is sorted?: True'
+done
+
+for program in gauss_sequential gauss_parallel; do
+  "./cuda/gauss-jordan/$program" -n 8 -I fast -P 1 | tee "$report/$program.log"
+  grep -q '^Matrix A:' "$report/$program.log"
+  grep -q '^Vector y:' "$report/$program.log"
+done
+diff -u <(sed -n '/^Matrix A:/,$p' "$report/gauss_sequential.log") \
+        <(sed -n '/^Matrix A:/,$p' "$report/gauss_parallel.log")
 ```
 
-The original benchmark workloads are 524,288 integers and a 2048 × 2048 matrix. The existing odd-even scripts compare timings with different boundaries. Fresh GPU correctness and performance results are pending.
+Both sorts currently use 524,288 integers. The Gauss–Jordan smoke test compares the printed results on a small matrix. The full Gauss–Jordan benchmark uses a 2048 × 2048 matrix. The current programs use different timing intervals, and GPU verification is pending.
 
 ## Attribution
 
