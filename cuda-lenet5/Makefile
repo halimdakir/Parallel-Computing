@@ -11,9 +11,11 @@ COMMON = $(BUILD)/lenet.o $(BUILD)/mnist.o
 CPU = $(BUILD)/lenet_cpu$(EXEEXT)
 GPU = $(BUILD)/lenet_gpu$(EXEEXT)
 
-.PHONY: all cpu lenet_cpu clean
-all: cpu
+.PHONY: all cpu gpu lenet_cpu lenet_gpu clean
+all: cpu gpu
 cpu lenet_cpu: $(CPU)
+gpu lenet_gpu: $(GPU)
+
 $(BUILD):
 ifeq ($(OS),Windows_NT)
 	cmd.exe /c mkdir "$@"
@@ -24,8 +26,17 @@ endif
 $(BUILD)/%.o: %.c lenet.h mnist.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c "$<" -o "$@"
 
+$(BUILD)/main_gpu.o: main.c lenet.h mnist.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DLENET_GPU -c "$<" -o "$@"
+
+$(BUILD)/lenet_cuda.o: lenet_cuda.cu lenet.h | $(BUILD)
+	$(NVCC) $(CPPFLAGS) $(NVCCFLAGS) $(ARCH_FLAG) -c "$<" -o "$@"
+
 $(CPU): $(BUILD)/main.o $(COMMON)
 	$(CC) $(LDFLAGS) -o "$@" $^ -lm $(LDLIBS)
 
+$(GPU): $(BUILD)/main_gpu.o $(COMMON) $(BUILD)/lenet_cuda.o
+	$(NVCC) $(NVCCFLAGS) $(ARCH_FLAG) $(LDFLAGS) -o "$@" $^ -lm $(LDLIBS)
+
 clean:
-	$(RM) $(wildcard $(BUILD)/*.o) $(CPU)
+	$(RM) $(wildcard $(BUILD)/*.o) $(CPU) $(GPU)
