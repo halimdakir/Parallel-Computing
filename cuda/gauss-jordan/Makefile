@@ -1,28 +1,28 @@
 # Makefile for Gauss-Jordan Row Reduction
 # Task 3 - Lab 2
 # Compiler settings
-CC = gcc
+CXX = g++
 NVCC = nvcc
-CFLAGS = -O2
-NVCCFLAGS = -O2
+CXXFLAGS = -std=c++17 -O2
+NVCCXXFLAGS = -std=c++17 -O2
 # Target executables
 SEQ_TARGET = gauss_sequential
 PAR_TARGET = gauss_parallel
 # Source files
-SEQ_SOURCE = gaussjordanseq.c
+SEQ_SOURCE = gaussjordanseq.cpp
 PAR_SOURCE = gaussjordanparallel.cu
 # Default target
 all: $(SEQ_TARGET) $(PAR_TARGET)
 # Sequential version
-$(SEQ_TARGET): $(SEQ_SOURCE)
-	$(CC) $(CFLAGS) -o $(SEQ_TARGET) $(SEQ_SOURCE) -lm
+$(SEQ_TARGET): $(SEQ_SOURCE) gauss_jordan.hpp ../common.hpp
+	$(CXX) $(CXXFLAGS) -o $(SEQ_TARGET) $(SEQ_SOURCE) -lm
 # Parallel CUDA version
-$(PAR_TARGET): $(PAR_SOURCE)
+$(PAR_TARGET): $(PAR_SOURCE) gauss_jordan.hpp ../device.cuh ../common.hpp
 	$(NVCC) $(NVCCFLAGS) -o $(PAR_TARGET) $(PAR_SOURCE)
 # Test with benchmark script
 test: all
-	chmod +x benchmark.sh
-	./benchmark.sh ./$(SEQ_TARGET) ./$(PAR_TARGET)
+	./$(SEQ_TARGET) -n 8 -I fast -c
+	./$(PAR_TARGET) -n 8 -I fast -c
 # Run individual tests
 run_seq: $(SEQ_TARGET)
 	./$(SEQ_TARGET) -n 2048 -I fast -P 0
