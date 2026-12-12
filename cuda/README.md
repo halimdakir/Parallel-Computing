@@ -1,47 +1,44 @@
 # CUDA algorithms
 
-Odd-even transposition sort uses a block barrier between phases in the single-block implementation. The multi-block implementation launches a separate kernel for each phase to order work across the grid. Gauss–Jordan row reduction applies ordered kernels to normalize the pivot row and eliminate entries both above and below each pivot.
+Odd-even transposition sort compares disjoint pairs in alternating phases. The single-block implementation uses one block barrier per phase. The multi-block implementation uses grid-stride indexing and orders phases with separate launches on one stream.
 
-## Build
+Gauss–Jordan reduction normalizes each pivot, updates the remaining matrix entries, then updates the right-hand side and clears the pivot column. This ordering keeps the elimination factors available until every matrix update has used them. The implementation uses double precision without row swaps and reports zero or non-finite pivots. Verification checks the reduced matrix and the scaled residual against the original system.
 
-From the repository root, use these targets for the CPU references.
+## Build and check
+
+From the repository root, build and test the serial references with a C++17 compiler, GNU Make, and Python 3.
 
 ```sh
-make -C cuda/odd-even-sort oddevensort_seq
-make -C cuda/gauss-jordan gauss_sequential
+make -C cuda check-cpu
 ```
 
-## Colab verification
+The same Makefile provides `cpu`, `gpu`, `odd-even`, and `gauss-jordan` targets. Set `CUDA_ARCH` to an NVCC architecture such as `sm_75` for a T4. Executables are written under `cuda/build/`.
 
-Use a GPU runtime and run the following in a Bash cell from the repository root.
+## Colab
+
+In a GPU-enabled Colab session, run this Bash cell from the repository root.
 
 ```sh
 set -euo pipefail
-nvidia-smi --query-gpu=name,driver_version --format=csv
+nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv
 nvcc --version
-make -B -C cuda/odd-even-sort
-make -B -C cuda/gauss-jordan
-
-mkdir -p results
-report=$(mktemp -d results/colab-cuda-XXXXXX)
-printf 'Verification logs: %s\n' "$report"
-for program in oddevensort_task1 oddevensort_task2; do
-  "./cuda/odd-even-sort/$program" 2>&1 | tee "$report/$program.log"
-  status=$(grep -F 'The output is sorted?:' "$report/$program.log" | tail -n 1)
-  test "$status" = 'The output is sorted?: True'
-done
-
-for program in gauss_sequential gauss_parallel; do
-  "./cuda/gauss-jordan/$program" -n 8 -I fast -P 1 | tee "$report/$program.log"
-  grep -q '^Matrix A:' "$report/$program.log"
-  grep -q '^Vector y:' "$report/$program.log"
-done
-diff -u <(sed -n '/^Matrix A:/,$p' "$report/gauss_sequential.log") \
-        <(sed -n '/^Matrix A:/,$p' "$report/gauss_parallel.log")
+cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader -i 0)
+arch="sm_${cap//./}"
+make -B -C cuda check-gpu CUDA_ARCH="$arch"
 ```
 
-Both sorts currently use 524,288 integers. The Gauss–Jordan smoke test compares the printed results on a small matrix. The full Gauss–Jordan benchmark uses a 2048 × 2048 matrix. The current programs use different timing intervals, and GPU verification is pending.
+The GPU checks compare both sorts with the standard library sort on seeded, reversed, sorted, and duplicate inputs. They also exercise partial blocks, alternate grid sizes, analytic and seeded systems, and a singular system.
+
+For an internal benchmark, run the following in the same Bash cell after verification. Omit `-n` to use the original workloads of 524,288 integers and a 2048 × 2048 matrix.
+
+```sh
+export CUDA_BENCH_FLAGS="default Makefile flags, -arch=$arch"
+python3 cuda/run.py bench sort -n 8193 --repeats 3
+python3 cuda/run.py bench gauss -n 512 --repeats 3
+```
+
+Each run creates a separate local report under `cuda/results/`. The wall interval includes GPU allocations, transfers, launches, and completion. CUDA events separately time the device stream. Input generation and verification are outside both intervals. GPU results are pending Colab validation.
 
 ## Attribution
 
-The sequential odd-even sort, sequential Gauss–Jordan reduction, and original comparison script are based on course materials by Sai Prashanth Josyula, Håkan Grahn, and Lars Lundberg.
+The sequential odd-even sort and Gauss–Jordan references are based on course materials by Sai Prashanth Josyula, Håkan Grahn, and Lars Lundberg.
