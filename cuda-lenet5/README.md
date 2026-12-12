@@ -28,7 +28,7 @@ export CUDA_ARCH="sm_${cap//./}"
 make -B -C cuda-lenet5 check-gpu
 ```
 
-The parity check uses the same fixed inputs and initial weights for both paths. It compares all intermediate activations, a batch gradient, the updated parameters, and classification scores using absolute and relative tolerances. Predicted classes must agree exactly. The default build disables contraction on both paths to make the comparison easier to interpret. GPU validation is pending.
+The parity check compares activations, a batch gradient, updated parameters, scores, and predicted classes for the same fixed inputs and initial weights. It passed on a Tesla T4 with CUDA 13.0, and Compute Sanitizer memcheck reported zero errors and no device memory leaks. Full MNIST GPU training and classification were outside the scope of that run. [Verification details](../verification/README.md)
 
 After parity passes, run the GPU training and classification workflow, or benchmark both backends with the same options. Keep the benchmark command in the same Bash cell to reuse the selected architecture.
 

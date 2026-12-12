@@ -48,4 +48,6 @@ a.out
 results/
 results.txt
 lab1_results*.txt
+colab-source-*.zip
+colab-verification*.zip
 *.log

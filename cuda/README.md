@@ -29,6 +29,8 @@ make -B -C cuda check-gpu CUDA_ARCH="$arch"
 
 The GPU checks compare both sorts with the standard library sort on seeded, reversed, sorted, and duplicate inputs. They also exercise partial blocks, alternate grid sizes, analytic and seeded systems, and a singular system.
 
+Both GPU sorts and Gauss–Jordan passed on a Tesla T4 with CUDA 13.0. All three passed Compute Sanitizer memcheck with zero errors and no device memory leaks. The single-block sort also passed synccheck. [Verification details](../verification/README.md)
+
 For an internal benchmark, run the following in the same Bash cell after verification. Omit `-n` to use the original workloads of 524,288 integers and a 2048 × 2048 matrix.
 
 ```sh
@@ -37,8 +39,8 @@ python3 cuda/run.py bench sort -n 8193 --repeats 3
 python3 cuda/run.py bench gauss -n 512 --repeats 3
 ```
 
-Each run creates a separate local report under `cuda/results/`. The wall interval includes GPU allocations, transfers, launches, and completion. CUDA events separately time the device stream. Input generation and verification are outside both intervals. GPU results are pending Colab validation.
+Each run creates a separate local report under `cuda/results/`. The wall interval includes GPU allocations, transfers, launches, and completion. CUDA events separately time the device stream. Input generation and verification are outside both intervals. The Colab verification run skipped full-scale benchmarking.
 
 ## Attribution
 
-The sequential odd-even sort and Gauss–Jordan references are based on course materials by Sai Prashanth Josyula, Håkan Grahn, and Lars Lundberg.
+The sequential odd-even sort and Gauss–Jordan references are adapted from material by Sai Prashanth Josyula, Håkan Grahn, and Lars Lundberg.

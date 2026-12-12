@@ -20,6 +20,8 @@ The Gaussian runs print the initial and final matrices and vectors. Both Quickso
 
 The `bankaccount` example uses individually atomic loads and stores so concurrent transactions can lose updates without undefined behavior. In `bankaccount_mutex`, the mutex protects the complete read-modify-write.
 
+The CPU checks and benchmark smoke tests passed on Ubuntu 22.04 under WSL with GCC 11.4. The CPU checks also passed with AddressSanitizer and UndefinedBehaviorSanitizer. [Verification details](../verification/README.md)
+
 ## Benchmarks
 
 ```sh
@@ -47,4 +49,4 @@ The logs report 16 logical CPUs and GCC 13.3.0 on the laptop, and 32 logical CPU
 
 ## Attribution
 
-The sequential baselines, introductory examples, and original Gaussian comparison script are based on course materials by Håkan Grahn.
+The sequential baselines, introductory examples, and original Gaussian comparison script are adapted from material by Håkan Grahn.
