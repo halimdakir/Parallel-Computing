@@ -16,8 +16,8 @@ gaussian_par qsort_par bankaccount falsesharing pthreadcreate1 pthreadcreate2 pt
 
 gaussian_seq: gaussianseq.c gaussian.c gaussian.h support.h
 gaussian_par: gaussianpar.c gaussian.c gaussian.h support.h
-qsort_seq: qsortseq.c
-qsort_par: qsortpthread.c
+qsort_seq: qsortseq.c quicksort.c quicksort.h support.h
+qsort_par: qsortpthread.c quicksort.c quicksort.h support.h
 
 matmul_seq: examples/matmulseq.c
 bankaccount: examples/bankaccount.c

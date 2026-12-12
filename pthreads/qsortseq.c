@@ -1,95 +1,56 @@
-/***************************************************************************
- *
- * Sequential version of Quick sort
- *
- ***************************************************************************/
+/* Sequential quicksort with a midpoint pivot. */
+#include "quicksort.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-
-#define KILO (1024)
-#define MEGA (1024*1024)
-#define MAX_ITEMS (64*MEGA)
-#define swap(v, a, b) {unsigned tmp; tmp=v[a]; v[a]=v[b]; v[b]=tmp;}
-
-static int *v;
-
-static void
-print_array(void)
+static void swap(int *left, int *right)
 {
-    int i;
-    for (i = 0; i < MAX_ITEMS; i++)
-        printf("%d ", v[i]);
-    printf("\n");
+    int value = *left;
+    *left = *right;
+    *right = value;
 }
 
-static void
-init_array(void)
+static size_t partition(int *items, size_t first, size_t end)
 {
-    int i;
-    v = (int *) malloc(MAX_ITEMS*sizeof(int));
-    for (i = 0; i < MAX_ITEMS; i++)
-        v[i] = rand();
-}
+    size_t pivot = first + (end - first - 1) / 2;
+    swap(&items[first], &items[pivot]);
+    size_t left = first + 1;
+    size_t right = end - 1;
 
-static unsigned
-partition(int *v, unsigned low, unsigned high, unsigned pivot_index)
-{
-    /* move pivot to the bottom of the vector */
-    if (pivot_index != low)
-        swap(v, low, pivot_index);
-
-    pivot_index = low;
-    low++;
-
-    /* invariant:
-     * v[i] for i less than low are less than or equal to pivot
-     * v[i] for i greater than high are greater than pivot
-     */
-
-    /* move elements into place */
-    while (low <= high) {
-        if (v[low] <= v[pivot_index])
-            low++;
-        else if (v[high] > v[pivot_index])
-            high--;
+    while (left <= right) {
+        if (items[left] <= items[first])
+            ++left;
+        else if (items[right] > items[first])
+            --right;
         else
-            swap(v, low, high);
+            swap(&items[left], &items[right]);
     }
 
-    /* put pivot back between two groups */
-    if (high != pivot_index)
-        swap(v, pivot_index, high);
-    return high;
+    swap(&items[first], &items[right]);
+    return right;
 }
 
-static void
-quick_sort(int *v, unsigned low, unsigned high)
+static void sort_range(int *items, size_t first, size_t end)
 {
-    unsigned pivot_index;
+    while (end - first > 1) {
+        size_t pivot = partition(items, first, end);
 
-    /* no need to sort a vector of zero or one element */
-    if (low >= high)
-        return;
-
-    /* select the pivot value */
-    pivot_index = (low+high)/2;
-
-    /* partition the vector */
-    pivot_index = partition(v, low, high, pivot_index);
-
-    /* sort the two sub arrays */
-    if (low < pivot_index)
-        quick_sort(v, low, pivot_index-1);
-    if (pivot_index < high)
-        quick_sort(v, pivot_index+1, high);
+        /* Recurse on the smaller side to bound the stack even for skewed partitions. */
+        if (pivot - first < end - pivot - 1) {
+            sort_range(items, first, pivot);
+            first = pivot + 1;
+        } else {
+            sort_range(items, pivot + 1, end);
+            end = pivot;
+        }
+    }
 }
 
-int
-main(int argc, char **argv)
+void quicksort(int *items, size_t count, int threads)
 {
-    init_array();
-    //print_array();
-    quick_sort(v, 0, MAX_ITEMS-1);
-    //print_array();
+    (void)threads;
+    sort_range(items, 0, count);
+}
+
+int main(int argc, char **argv)
+{
+    return quicksort_main(argc, argv, 0);
 }
