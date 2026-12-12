@@ -1,5 +1,6 @@
 #include "lenet.h"
 #include "mnist.h"
+#include "verify.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@ typedef struct {
     const char *directory;
     uint32_t seed;
     size_t train_limit, test_limit, batch, epochs;
+    int verify;
 } Options;
 
 static int parse_number(const char *text, uint32_t minimum, uint32_t maximum, uint32_t *value)
@@ -29,7 +31,7 @@ static int parse_number(const char *text, uint32_t minimum, uint32_t maximum, ui
 static void usage(FILE *stream, const char *program)
 {
     fprintf(stream, "Usage: %s [--data-dir DIR] [--seed N] [--batch-size N] [--epochs N]\n"
-                    "       [--train-limit N] [--test-limit N]\n", program);
+                    "       [--train-limit N] [--test-limit N] [--verify]\n", program);
 }
 
 static int options_parse(int argc, char **argv, Options *options)
@@ -37,6 +39,10 @@ static int options_parse(int argc, char **argv, Options *options)
     *options = (Options){.directory = ".", .seed = 42, .batch = 300, .epochs = 1};
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
+        if (!strcmp(arg, "--verify")) {
+            options->verify = 1;
+            continue;
+        }
         if (++i == argc)
             return 0;
         const char *value = argv[i];
@@ -202,6 +208,8 @@ int main(int argc, char **argv)
         usage(stderr, argv[0]);
         return EXIT_FAILURE;
     }
+    if (options.verify)
+        return lenet_verify() ? EXIT_SUCCESS : EXIT_FAILURE;
 
     Mnist training = {0}, test = {0};
     LeNet5 *model = NULL, *gradient = NULL;
