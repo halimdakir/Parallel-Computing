@@ -1,3 +1,4 @@
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -74,8 +75,24 @@ def check_examples():
         run(program, -1, succeeds=False)
 
 
+def check_timing():
+    for program, options in (
+        ("gaussian_seq", ("-n", 8, "-I", "fast")),
+        ("gaussian_par", ("-n", 8, "-I", "fast", "-t", 2)),
+        ("qsort_seq", ("-n", 4096, "-c")),
+        ("qsort_par", ("-n", 4096, "-c", "-t", 2)),
+    ):
+        prefix = "Algorithm seconds: "
+        output = run(program, *options, "-T")
+        timings = [line[len(prefix):] for line in output.splitlines() if line.startswith(prefix)]
+        assert len(timings) == 1, (program, output)
+        seconds = float(timings[0])
+        assert math.isfinite(seconds) and seconds >= 0, (program, seconds)
+
+
 if __name__ == "__main__":
     check_gaussian()
     check_quicksort()
     check_examples()
+    check_timing()
     print("Pthreads correctness checks passed.")

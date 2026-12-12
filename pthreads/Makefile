@@ -18,10 +18,10 @@ $(PROGRAMS) $(EXAMPLES):
 $(PTHREAD_PROGRAMS): THREAD_FLAGS = $(PTHREAD_FLAGS)
 bankaccount_mutex: override CPPFLAGS += -DBANKACCOUNT_MUTEX
 
-gaussian_seq: gaussianseq.c gaussian.c gaussian.h support.h
-gaussian_par: gaussianpar.c gaussian.c gaussian.h support.h
-qsort_seq: qsortseq.c quicksort.c quicksort.h support.h
-qsort_par: qsortpthread.c quicksort.c quicksort.h support.h
+gaussian_seq: gaussianseq.c gaussian.c gaussian.h support.h timing.h
+gaussian_par: gaussianpar.c gaussian.c gaussian.h support.h timing.h
+qsort_seq: qsortseq.c quicksort.c quicksort.h support.h timing.h
+qsort_par: qsortpthread.c quicksort.c quicksort.h support.h timing.h
 
 matmul_seq: examples/matmulseq.c
 bankaccount bankaccount_mutex: examples/bankaccount.c support.h

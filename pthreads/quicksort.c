@@ -1,5 +1,6 @@
 #include "quicksort.h"
 #include "support.h"
+#include "timing.h"
 
 #include <limits.h>
 #include <stdint.h>
@@ -15,7 +16,7 @@ static int compare_ints(const void *left, const void *right)
 
 static void usage(FILE *stream, const char *program, int default_threads)
 {
-    fprintf(stream, "Usage: %s [-n items] [-s seed] [-c]%s\n",
+    fprintf(stream, "Usage: %s [-n items] [-s seed] [-c] [-T]%s\n",
             program, default_threads ? " [-t threads]" : "");
 }
 
@@ -25,6 +26,7 @@ int quicksort_main(int argc, char **argv, int default_threads)
     int seed = 1;
     int threads = default_threads ? default_threads : 1;
     int check_reference = 0;
+    int measure = 0;
 
     for (int index = 1; index < argc; ++index) {
         const char *option = argv[index];
@@ -34,6 +36,10 @@ int quicksort_main(int argc, char **argv, int default_threads)
         }
         if (!strcmp(option, "-c")) {
             check_reference = 1;
+            continue;
+        }
+        if (!strcmp(option, "-T")) {
+            measure = 1;
             continue;
         }
         if (index + 1 >= argc) {
@@ -56,17 +62,15 @@ int quicksort_main(int argc, char **argv, int default_threads)
         }
     }
 
-    if (count < 1)
-        return EXIT_SUCCESS;
     size_t items_count = (size_t)count;
     if (items_count > SIZE_MAX / sizeof(int)) {
         fputs("Array size exceeds the allocation limit\n", stderr);
         return EXIT_FAILURE;
     }
     size_t bytes = items_count * sizeof(int);
-    int *items = malloc(bytes);
-    int *reference = check_reference ? malloc(bytes) : NULL;
-    if (!items || (check_reference && !reference)) {
+    int *items = count ? malloc(bytes) : NULL;
+    int *reference = count && check_reference ? malloc(bytes) : NULL;
+    if (count && (!items || (check_reference && !reference))) {
         fputs("Could not allocate sort input\n", stderr);
         free(reference);
         free(items);
@@ -81,7 +85,9 @@ int quicksort_main(int argc, char **argv, int default_threads)
         qsort(reference, items_count, sizeof(*reference), compare_ints);
     }
 
+    double start = measure ? monotonic_seconds() : 0.0;
     quicksort(items, items_count, threads);
+    double elapsed = measure ? monotonic_seconds() - start : 0.0;
 
     int sorted = 1;
     for (size_t index = 0; index < items_count; ++index) {
@@ -95,5 +101,7 @@ int quicksort_main(int argc, char **argv, int default_threads)
 
     free(reference);
     free(items);
+    if (measure && sorted)
+        printf("Algorithm seconds: %.9f\n", elapsed);
     return sorted ? EXIT_SUCCESS : EXIT_FAILURE;
 }
