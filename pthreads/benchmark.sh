@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 GREEN="\033[0;32m"
 RED="\033[0;31m"
@@ -15,14 +16,15 @@ fi
 
 seq_executable=$1
 par_executable=$2
+status=0
 
 # Run tests
 for n in 2 4 8 16 32 64 128 256 512 1024 2048; do
     echo "Testing with n=$n"
 
     # Run the sequential and parallel versions
-    seq_result=$($seq_executable -n $n -P 1 -I fast)
-    par_result=$($par_executable -n $n -P 1 -I fast)
+    seq_result=$("$seq_executable" -n "$n" -P 1 -I fast)
+    par_result=$("$par_executable" -n "$n" -P 1 -I fast)
 
     # Extract "Matrix A"
     seq_matrix_a=$(echo "$seq_result" | grep -A $n "Matrix A:" | grep -v "Matrix A:")
@@ -49,17 +51,22 @@ for n in 2 4 8 16 32 64 128 256 512 1024 2048; do
     echo -e "- Matrix A: ${GREEN}$matrix_a_result${END}"
     else
     echo -e "- Matrix A: ${RED}$matrix_a_result${END}"
+        status=1
     fi
 
     if [ "$vector_b_result" == "Passed" ]; then
     echo -e "- Vector b: ${GREEN}$vector_b_result${END}"
     else
     echo -e "- Vector b: ${RED}$vector_b_result${END}"
+        status=1
     fi
 
     if [ "$vector_y_result" == "Passed" ]; then
     echo -e "- Vector y: ${GREEN}$vector_y_result${END}"
     else
     echo -e "- Vector y: ${RED}$vector_y_result${END}"
+        status=1
     fi
 done
+
+exit "$status"
